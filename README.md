@@ -10,14 +10,6 @@ A full-stack food delivery monorepo built with NestJS, Next.js, PostgreSQL, and 
 - **Infrastructure:** Docker, Docker Compose, Turborepo
 - **Authentication:** Better Auth (session-based auth for Next.js), integrated with NestJS API
 
-## Monorepo Structure
-.
-├── apps/
-│ ├── backend/ # NestJS REST API
-│ └── web/ # Next.js frontend
-├── docker-compose.yml
-└── README.md
-
 ## Features
 
 - Authentication and role-based access (customer, restaurant, driver, admin)
