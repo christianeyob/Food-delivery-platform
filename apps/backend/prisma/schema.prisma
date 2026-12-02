@@ -1,0 +1,309 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ============================================
+// USER & AUTH
+// ============================================
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  emailVerified Boolean   @default(false)
+  name          String?
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // Better Auth relations
+  sessions      Session[]
+  accounts      Account[]
+  authentications Authenticator[]
+  
+  // Food delivery fields
+  phone         String?
+  address       String?
+  addressLine1  String?
+  addressLine2  String?
+  city          String?
+  postalCode    String?
+  
+  // Roles & Status
+  role          UserRole  @default(CUSTOMER)
+  isActive      Boolean   @default(true)
+  
+  // Relations
+  cartItems     CartItem[]
+  orders        Order[]       @relation("CustomerOrders") // ✅ Renamed
+  driverOrders  Order[]       @relation("DriverOrders")   // ✅ Added
+  reviews       Review[]
+  addresses     UserAddress[]
+  restaurants   Restaurant[]  @relation("RestaurantOwner")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  expiresAt    DateTime
+  token        String   @unique
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+  ipAddress    String?
+  userAgent    String?
+  userId       String
+  user         User     @relation(references: [id], fields: [userId], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+model Account {
+  id                String   @id @default(cuid())
+  accountId         String
+  providerId        String
+  userId            String
+  accessToken       String?
+  refreshToken      String?
+  idToken           String?
+  accessTokenExpiresAt DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope             String?
+  password          String?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user              User     @relation(references: [id], fields: [userId], onDelete: Cascade)
+
+  @@unique([providerId, accountId])
+  @@index([userId])
+}
+
+model Authenticator {
+  id                 String  @id @default(cuid())
+  credentialID       String  @unique
+  userId             String
+  providerAccountId  String
+  credentialPublicKey String
+  counter            Int
+  credentialDeviceType String
+  credentialBackedUp Boolean
+  transports         String?
+
+  user               User    @relation(references: [id], fields: [userId], onDelete: Cascade)
+}
+
+// ============================================
+// RESTAURANT & MENU
+// ============================================
+
+model Restaurant {
+  id          String     @id @default(cuid())
+  name        String
+  description String?
+  rating      Float      @default(4.5)
+  deliveryTime String    @default("25-35 min")
+  deliveryFee Float      @default(2.99)
+  priceRange  String     @default("$$")
+  image       String?
+  bannerImage String?
+  cuisine     String[]   // Array of cuisine types
+  address     String?
+  phone       String?
+  email       String?
+  isActive    Boolean    @default(true)
+  status       RestaurantStatus @default(PENDING)
+
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+
+  menuItems   MenuItem[]
+  orders      Order[]
+  reviews     Review[]
+  ownerId     String
+  owner       User       @relation("RestaurantOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+}
+
+enum RestaurantStatus {
+  PENDING      // Admin hasn't approved yet
+  APPROVED     // Live on platform
+  SUSPENDED    // Temporarily disabled
+  REJECTED     // Application denied
+}
+
+model MenuItem {
+  id          String     @id @default(cuid())
+  name        String
+  description String?
+  price       Float
+  category    String     // "Appetizer", "Main", "Dessert", "Drink", "Beverage"
+  image       String?
+  isAvailable Boolean    @default(true)
+  preparationTime Int?   // in minutes
+  spicyLevel  Int?       @default(0) // 0-3
+  isVegetarian Boolean   @default(false)
+  isPopular   Boolean    @default(false)
+
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+
+  @@index([restaurantId])
+  @@index([category])
+  @@index([isAvailable])
+}
+
+// ============================================
+// CART & ORDERS
+// ============================================
+
+model CartItem {
+  id        String   @id @default(cuid())
+  quantity  Int      @default(1)
+  specialInstructions String?
+
+  userId    String
+  menuItemId String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  menuItem  MenuItem @relation(fields: [menuItemId], references: [id], onDelete: Cascade)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([userId, menuItemId])
+  @@index([userId])
+  @@index([menuItemId])
+}
+
+model Order {
+  id              String      @id @default(cuid())
+  orderNumber     String      @unique
+  status          OrderStatus @default(PENDING)
+  subtotal        Float
+  deliveryFee     Float       @default(2.99)
+  tax             Float
+  total           Float
+  deliveryAddress Json?       // Snapshot of address
+  specialInstructions String?
+  
+  paymentMethod   String?     // "card", "cash", "online"
+  paymentStatus   PaymentStatus @default(PENDING)
+  
+  estimatedDelivery DateTime?
+  deliveredAt     DateTime?
+
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  userId          String
+  restaurantId    String
+  driverId        String?     // ✅ Added: Nullable because driver is assigned later
+
+  user            User        @relation("CustomerOrders", fields: [userId], references: [id], onDelete: Cascade) // ✅ Updated relation name
+  restaurant      Restaurant  @relation(fields: [restaurantId], references: [id])
+  driver          User?       @relation("DriverOrders", fields: [driverId], references: [id]) // ✅ Added driver relation
+
+  items           OrderItem[]
+  review          Review?
+  
+  @@index([userId])
+  @@index([restaurantId])
+  @@index([driverId])         // ✅ Added index for fast driver lookups
+  @@index([status])
+  @@index([createdAt])
+}
+
+model OrderItem {
+  id         String   @id @default(cuid())
+  quantity   Int
+  price      Float    // Price at order time
+  itemName   String   // Snapshot of item name
+  specialInstructions String?
+
+  orderId    String
+  menuItemId String
+  order      Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  menuItem   MenuItem @relation(fields: [menuItemId], references: [id])
+
+  @@index([orderId])
+  @@index([menuItemId])
+}
+
+// ============================================
+// ADDRESSES & REVIEWS
+// ============================================
+
+model UserAddress {
+  id          String   @id @default(cuid())
+  label       String   // "Home", "Work", "Other"
+  addressLine1 String
+  addressLine2 String?
+  city        String
+  postalCode  String
+  isDefault   Boolean  @default(false)
+  
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@unique([userId, label])
+  @@index([userId])
+}
+
+model Review {
+  id           String   @id @default(cuid())
+  rating       Int
+  comment      String?
+  
+  orderId      String   @unique
+  order        Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  
+  customerId   String
+  customer     User     @relation(fields: [customerId], references: [id])
+  
+  restaurantId String
+  restaurant   Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([restaurantId])
+  @@index([customerId])
+  @@map("reviews")
+}
+
+// ============================================
+// ENUMS
+// ============================================
+
+enum UserRole {
+  CUSTOMER
+  RESTAURANT
+  DRIVER
+  ADMIN
+}
+
+enum OrderStatus {
+  PENDING
+  CONFIRMED
+  PREPARING
+  READY
+  OUT_FOR_DELIVERY
+  DELIVERED
+  CANCELLED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+}
